@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <title>石明宗 App</title>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <style>
+        /* 針對手機介面優化 */
+        body { font-family: -apple-system, system-ui; background: #f0f2f5; margin: 0; padding: 10px; overflow-x: hidden; }
+        .box { background: white; padding: 15px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        h2 { font-size: 1.2rem; margin-top: 0; display: flex; justify-content: space-between; align-items: center; }
+        
+        /* 表格改為水平捲動以符合手機寬度 */
+        .table-container { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        table { width: 100%; border-collapse: collapse; min-width: 600px; }
+        th, td { border: 1px solid #eee; padding: 8px; font-size: 14px; text-align: center; }
+        th { background: #34495e; color: white; }
+        
+        /* 讓按鈕在手機上好點擊 */
+        input, select { padding: 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 16px; width: 90%; }
+        .num-field { background: #fffde7; cursor: pointer; border: 1px solid #f1c40f; }
+        .total-field { background: #f8f8f8; border: none; color: #e74c3c; font-weight: bold; }
+
+        .toolbar { display: flex; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+        .btn { flex: 1; padding: 12px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; text-align: center; }
+        .btn-add { background: #3498db; color: white; }
+        .btn-export { background: #27ae60; color: white; }
+
+        /* 數字鍵盤優化：在手機上佔據更多空間方便點擊 */
+        #numpad { display: none; position: fixed; bottom: 0; left: 0; right: 0; background: #222; padding: 20px; border-radius: 20px 20px 0 0; z-index: 1000; box-shadow: 0 -5px 20px rgba(0,0,0,0.3); }
+        .numpad-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; max-width: 400px; margin: auto; }
+        .numpad-grid button { height: 65px; font-size: 24px; background: #444; color: white; border: none; border-radius: 10px; -webkit-tap-highlight-color: transparent; }
+        .btn-confirm { background: #27ae60 !important; grid-column: span 3; height: 55px !important; margin-top: 10px; }
+        .overlay { display: none; position: fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); z-index:999; }
+        
+        #np-display { background: #000; color: #0f0; font-size: 30px; text-align: right; padding: 15px; border-radius: 8px; margin-bottom: 15px; font-family: monospace; }
+    </style>
+</head>
+<body onload="loadData()">
+
+<div class="box">
+    <h2>📋 石明宗 App <span id="saveStatus" style="font-size: 10px; color: green; opacity: 0.5;">● 自動儲存中</span></h2>
+    
+    <div class="toolbar">
+        <button class="btn btn-add" onclick="addRow()">➕ 新增品項</button>
+        <button class="btn btn-export" onclick="exportExcel()">📥 匯出 Excel</button>
+    </div>
+
+    <div class="table-container">
+        <table id="orderTable">
+            <thead>
+                <tr>
+                    <th style="width:130px">日期</th>
+                    <th>品名</th>
+                    <th>重量</th>
+                    <th>單價</th>
+                    <th>金額</th>
+                    <th style="width:80px">付款</th>
+                    <th>備註</th>
+                    <th>❌</th>
+                </tr>
+            </thead>
+            <tbody id="orderBody"></tbody>
+        </table>
+    </div>
+    <p style="font-size: 12px; color: #888; text-align: center; margin-top: 15px;">※ 資料儲存於此手機瀏覽器內，刪除瀏覽紀錄會導致資料消失。</p>
+</div>
+
+<div class="overlay" id="overlay" onclick="closeNumpad()"></div>
+<div id="numpad">
+    <div id="np-display">0</div>
+    <div class="numpad-grid">
+        <button onclick="press('7')">7</button><button onclick="press('8')">8</button><button onclick="press('9')">9</button>
+        <button onclick="press('4')">4</button><button onclick="press('5')">5</button><button onclick="press('6')">6</button>
+        <button onclick="press('1')">1</button><button onclick="press('2')">2</button><button onclick="press('3')">3</button>
+        <button onclick="press('0')">0</button><button onclick="press('.')">.</button><button onclick="press('C')" style="background:#e74c3c;">C</button>
+        <button class="btn-confirm" onclick="closeNumpad()">確定完成</button>
+    </div>
+</div>
+
+<script>
+    let activeInp = null;
+
+    function saveData() {
+        const rows = [];
+        document.querySelectorAll("#orderBody tr").forEach(tr => {
+            const inputs = tr.querySelectorAll("input, select");
+            rows.push({
+                date: inputs[0].value, name: inputs[1].value, weight: inputs[2].value,
+                price: inputs[3].value, total: inputs[4].value, status: inputs[5].value, note: inputs[6].value
+            });
+        });
+        localStorage.setItem("myOrdersApp", JSON.stringify(rows));
+    }
+
+    function loadData() {
+        const saved = localStorage.getItem("myOrdersApp");
+        if (saved) JSON.parse(saved).forEach(data => addRow(data));
+        else addRow();
+    }
+
+    function addRow(data = null) {
+        const tbody = document.getElementById("orderBody");
+        const tr = document.createElement("tr");
+        const today = new Date().toISOString().split('T')[0];
+        tr.innerHTML = `
+            <td><input type="date" value="${data ? data.date : today}" onchange="saveData()"></td>
+            <td><input type="text" value="${data ? data.name : ''}" oninput="saveData()"></td>
+            <td><input type="text" class="num-field weight" readonly onclick="openNumpad(this)" value="${data ? data.weight : '0'}"></td>
+            <td><input type="text" class="num-field price" readonly onclick="openNumpad(this)" value="${data ? data.price : '0'}"></td>
+            <td><input type="text" class="total-field" readonly value="${data ? data.total : '0'}"></td>
+            <td><select onchange="saveData()"><option ${data && data.status==='未付款'?'selected':''}>未付款</option><option ${data && data.status==='已付款'?'selected':''}>已付款</option></select></td>
+            <td><input type="text" value="${data ? data.note : ''}" oninput="saveData()"></td>
+            <td><button onclick="this.parentElement.parentElement.remove();saveData();">❌</button></td>
+        `;
+        tbody.appendChild(tr);
+    }
+
+    function openNumpad(el) {
+        activeInp = el;
+        document.getElementById('np-display').innerText = el.value;
+        document.getElementById('numpad').style.display = 'block';
+        document.getElementById('overlay').style.display = 'block';
+    }
+
+    function press(v) {
+        let d = document.getElementById('np-display');
+        if(v === 'C') d.innerText = '0';
+        else d.innerText = (d.innerText === '0' && v !== '.') ? v : d.innerText + v;
+        activeInp.value = d.innerText;
+        const row = activeInp.parentElement.parentElement;
+        const w = parseFloat(row.querySelector('.weight').value) || 0;
+        const p = parseFloat(row.querySelector('.price').value) || 0;
+        row.querySelector('.total-field').value = Math.round(w * p);
+        saveData();
+    }
+
+    function closeNumpad() {
+        document.getElementById('numpad').style.display = 'none';
+        document.getElementById('overlay').style.display = 'none';
+    }
+
+    function exportExcel() {
+        let data = [["日期", "名稱", "重量", "單價", "金額", "狀態", "備註"]];
+        document.querySelectorAll("#orderBody tr").forEach(tr => {
+            data.push(Array.from(tr.querySelectorAll("input, select")).map(i => i.value));
+        });
+        const ws = XLSX.utils.aoa_to_sheet(data);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Orders");
+        XLSX.writeFile(wb, `訂單_${new Date().toLocaleDateString()}.xlsx`);
+    }
+</script>
+</body>
+</html>
